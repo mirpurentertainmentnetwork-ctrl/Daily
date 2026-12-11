@@ -32,7 +32,9 @@ async function startServer() {
       category: typeof req.query.category === 'string' ? req.query.category : undefined,
       lang: typeof req.query.lang === 'string' ? req.query.lang : undefined,
       q: typeof req.query.q === 'string' ? req.query.q : undefined,
+      forceRefresh: req.query.refresh === '1',
     });
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
     res.json(payload);
   });
 
@@ -55,8 +57,10 @@ async function startServer() {
     res.json({ detail });
   });
 
-  app.get('/api/breaking', async (_req, res) => {
-    const result = await getBreakingStories();
+  app.get('/api/breaking', async (req, res) => {
+    const lang = req.query.lang === 'en' ? 'en' : 'bn';
+    const result = await getBreakingStories(lang);
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
     res.json(result);
   });
 

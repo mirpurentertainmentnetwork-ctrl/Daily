@@ -3,6 +3,7 @@ import { Bookmark, BookmarkCheck, ExternalLink, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { UI_COPY, formatStoryDate } from '../i18n/translations.ts';
 import type { AppLanguage, NewsArticle } from '../types/news.ts';
+import { ArticleAudioPlayer } from './ArticleAudioPlayer.tsx';
 import { CommentsPanel } from './CommentsPanel.tsx';
 import { NewsImage } from './NewsImage.tsx';
 
@@ -169,6 +170,10 @@ export function ArticleModal({
               <span>
                 {current.readMinutes} {t.minRead}
               </span>
+            </div>
+
+            <div className="pt-2">
+              <ArticleAudioPlayer title={title} body={content} lang={lang} />
             </div>
           </header>
 

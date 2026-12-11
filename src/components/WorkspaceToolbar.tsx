@@ -1,5 +1,5 @@
-import { Bell, BellRing, Moon, Search, Sun, X } from 'lucide-react';
-import { UI_COPY, formatEditionBannerDate } from '../i18n/translations.ts';
+import { Bell, BellRing, Moon, RefreshCw, Search, Sun, X } from 'lucide-react';
+import { UI_COPY, formatEditionBannerDate, formatStoryDate } from '../i18n/translations.ts';
 import type { AppLanguage, NewsCategory, ThemeMode } from '../types/news.ts';
 
 interface WorkspaceToolbarProps {
@@ -17,6 +17,9 @@ interface WorkspaceToolbarProps {
   onTogglePreferredCategory: (cat: Exclude<NewsCategory, 'all'>) => void;
   showPersonalizationRow: boolean;
   providerLabel: string;
+  onRefreshFeed: () => void;
+  isRefreshing: boolean;
+  lastUpdatedAt: string;
 }
 
 const CATEGORIES: NewsCategory[] = [
@@ -44,6 +47,9 @@ export function WorkspaceToolbar({
   onTogglePreferredCategory,
   showPersonalizationRow,
   providerLabel,
+  onRefreshFeed,
+  isRefreshing,
+  lastUpdatedAt,
 }: WorkspaceToolbarProps) {
   const t = UI_COPY[lang];
   const dateLabel = formatEditionBannerDate(lang);
@@ -61,9 +67,26 @@ export function WorkspaceToolbar({
             <span>{t.editionLabel}</span>
             <span aria-hidden="true">·</span>
             <span>{providerLabel}</span>
+            {lastUpdatedAt ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <time>{formatStoryDate(lastUpdatedAt, lang)}</time>
+              </>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Manual Live Refresh */}
+            <button
+              type="button"
+              onClick={onRefreshFeed}
+              disabled={isRefreshing}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#1A1F23] text-stone-700 dark:text-stone-200 hover:border-stone-400 dark:hover:border-stone-500 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>{lang === 'bn' ? 'সর্বশেষ আপডেট' : 'Refresh'}</span>
+            </button>
+
             {/* Bilingual language switch: Bangla primary + English */}
             <div
               role="group"

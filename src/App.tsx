@@ -14,6 +14,11 @@ import {
 } from 'firebase/firestore';
 import { ArrowRight, Bookmark, BookmarkCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AtOptionsBanner,
+  NativeAdBlock,
+  SponsoredDirectLink,
+} from './components/AdSlot.tsx';
 import { ArticleModal } from './components/ArticleModal.tsx';
 import { BreakingToast } from './components/BreakingToast.tsx';
 import { NewsImage } from './components/NewsImage.tsx';
@@ -55,7 +60,7 @@ function readLocalPrefs(): StoredLocalPrefs {
         language: 'bn',
         theme: 'light',
         preferredCategories: ['economy', 'technology'],
-        pushEnabled: false,
+        pushEnabled: true,
       };
     }
     const parsed = JSON.parse(raw) as Partial<StoredLocalPrefs>;
@@ -65,14 +70,14 @@ function readLocalPrefs(): StoredLocalPrefs {
       preferredCategories: Array.isArray(parsed.preferredCategories)
         ? (parsed.preferredCategories.slice(0, 8) as Exclude<NewsCategory, 'all'>[])
         : ['economy', 'technology'],
-      pushEnabled: Boolean(parsed.pushEnabled),
+      pushEnabled: typeof parsed.pushEnabled === 'boolean' ? parsed.pushEnabled : true,
     };
   } catch {
     return {
       language: 'bn',
       theme: 'light',
       preferredCategories: ['economy', 'technology'],
-      pushEnabled: false,
+      pushEnabled: true,
     };
   }
 }
@@ -132,9 +137,13 @@ export default function App() {
 
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [provider, setProvider] = useState<NewsFeedResponse['provider']>('none');
-  const [feedErrorReason, setFeedErrorReason] = useState<'missing_key' | 'upstream_error' | null>(null);
+  const [feedErrorReason, setFeedErrorReason] = useState<'missing_key' | 'upstream_error' | null>(
+    null,
+  );
   const [feedErrorMessage, setFeedErrorMessage] = useState<string>('');
   const [loadingFeed, setLoadingFeed] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string>('');
   const [feedError, setFeedError] = useState(false);
 
   const [bookmarks, setBookmarks] = useState<SavedBookmark[]>(() => readLocalBookmarks());
@@ -159,7 +168,6 @@ export default function App() {
     );
   }, [lang, theme, preferredCategories, pushEnabled]);
 
-  // Persist user preferences to Firestore when signed in
   const persistUserPrefs = useCallback(
     async (next: Partial<StoredLocalPrefs>, currentUser: User | null) => {
       if (!currentUser) return;
@@ -169,7 +177,8 @@ export default function App() {
         displayName: (currentUser.displayName || 'Reader').slice(0, 80),
         language: next.language ?? lang,
         theme: next.theme ?? theme,
-        preferredScope: activeTab === 'local' ? 'local' : activeTab === 'worldwide' ? 'worldwide' : 'all',
+        preferredScope:
+          activeTab === 'local' ? 'local' : activeTab === 'worldwide' ? 'worldwide' : 'all',
         preferredCategories: (next.preferredCategories ?? preferredCategories).slice(0, 8),
         pushEnabled: next.pushEnabled ?? pushEnabled,
         updatedAt: serverTimestamp(),
@@ -279,42 +288,7 @@ export default function App() {
     return unsubscribe;
   }, [authReady, user]);
 
-  // Fetch news feed from Express /api/news proxy
-  const fetchFeed = useCallback(async () => {
-    if (activeTab === 'saved') return;
-    setLoadingFeed(true);
-    setFeedError(false);
-
-    const apiScope =
-      activeTab === 'local' ? 'local' : activeTab === 'worldwide' ? 'worldwide' : 'all';
-
-    const params = new URLSearchParams({
-      scope: apiScope,
-      category: selectedCategory,
-      lang,
-      q: searchQuery.trim(),
-    });
-
-    try {
-      const res = await fetch(`/api/news?${params.toString()}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as NewsFeedResponse;
-      setArticles(data.articles);
-      setProvider(data.provider);
-      setFeedErrorReason(data.errorReason ?? null);
-      setFeedErrorMessage(data.errorMessage ?? '');
-    } catch {
-      setFeedError(true);
-    } finally {
-      setLoadingFeed(false);
-    }
-  }, [activeTab, lang, searchQuery, selectedCategory]);
-
-  useEffect(() => {
-    void fetchFeed();
-  }, [fetchFeed]);
-
-  // Breaking news alert dispatcher
+  // Real breaking news alert dispatcher
   const triggerBreakingNotification = useCallback(
     (story: NewsArticle) => {
       if (notifiedIdsRef.current.has(story.id)) return;
@@ -331,12 +305,79 @@ export default function App() {
             body: lang === 'bn' ? story.titleBn : story.titleEn,
           });
         } catch {
-          // Iframe sandbox may restrict native Notification constructor; in-app toast handles display
+          // Safe fallback to in-app BreakingToast
         }
       }
     },
     [lang],
   );
+
+  // Fetch live news feed from /api/news with no-store cache busting
+  const fetchFeed = useCallback(
+    async (opts?: { silent?: boolean; forceRefresh?: boolean }) => {
+      if (activeTab === 'saved') return;
+      if (opts?.silent) {
+        setIsRefreshing(true);
+      } else {
+        setLoadingFeed(true);
+      }
+      setFeedError(false);
+
+      const apiScope =
+        activeTab === 'local' ? 'local' : activeTab === 'worldwide' ? 'worldwide' : 'all';
+
+      const params = new URLSearchParams({
+        scope: apiScope,
+        category: selectedCategory,
+        lang,
+        q: searchQuery.trim(),
+      });
+      if (opts?.forceRefresh) {
+        params.set('refresh', '1');
+      }
+
+      try {
+        const res = await fetch(`/api/news?${params.toString()}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as NewsFeedResponse;
+        setArticles(data.articles);
+        setProvider(data.provider);
+        setFeedErrorReason(data.errorReason ?? null);
+        setFeedErrorMessage(data.errorMessage ?? '');
+        setLastUpdatedAt(data.fetchedAt || new Date().toISOString());
+
+        if (pushEnabled && data.articles.length > 0) {
+          const newest = data.articles[0];
+          if (newest && !notifiedIdsRef.current.has(newest.id)) {
+            triggerBreakingNotification(newest);
+          }
+        }
+      } catch {
+        if (!opts?.silent) {
+          setFeedError(true);
+        }
+      } finally {
+        setLoadingFeed(false);
+        setIsRefreshing(false);
+      }
+    },
+    [activeTab, lang, pushEnabled, searchQuery, selectedCategory, triggerBreakingNotification],
+  );
+
+  useEffect(() => {
+    void fetchFeed();
+  }, [fetchFeed]);
+
+  // Automatic 45s live feed & breaking news check
+  useEffect(() => {
+    if (activeTab === 'saved') return;
+    const timer = window.setInterval(() => {
+      void fetchFeed({ silent: true, forceRefresh: true });
+    }, 45000);
+    return () => window.clearInterval(timer);
+  }, [activeTab, fetchFeed]);
 
   useEffect(() => {
     if (!pushEnabled) return;
@@ -344,7 +385,7 @@ export default function App() {
 
     async function checkBreaking() {
       try {
-        const res = await fetch('/api/breaking');
+        const res = await fetch(`/api/breaking?lang=${lang}`, { cache: 'no-store' });
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as { stories: NewsArticle[] };
         const firstUnseen = data.stories.find((s) => !notifiedIdsRef.current.has(s.id));
@@ -356,16 +397,15 @@ export default function App() {
       }
     }
 
-    void checkBreaking();
     const timer = window.setInterval(() => {
       void checkBreaking();
-    }, 60000);
+    }, 30000);
 
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [pushEnabled, triggerBreakingNotification]);
+  }, [lang, pushEnabled, triggerBreakingNotification]);
 
   async function handleTogglePush() {
     const next = !pushEnabled;
@@ -379,6 +419,10 @@ export default function App() {
       }
     }
     setPushEnabled(next);
+    if (next && articles[0]) {
+      notifiedIdsRef.current.delete(articles[0].id);
+      triggerBreakingNotification(articles[0]);
+    }
     void persistUserPrefs({ pushEnabled: next }, user);
   }
 
@@ -515,8 +559,8 @@ export default function App() {
     return visibleArticles.slice(1).filter((a) => !featureIds.has(a.id));
   }, [featureArticles, visibleArticles]);
 
-  const providerLabel =
-    provider === 'none' ? t.curatedDeskNotice : t.liveDeskNotice;
+  const providerLabel = provider === 'none' ? t.curatedDeskNotice : t.liveDeskNotice;
+  const adLabel = lang === 'bn' ? 'বিজ্ঞাপন' : 'Advertisement';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FBF9F5] dark:bg-[#0E1113] text-[#1C1917] dark:text-[#F2EFE9] transition-colors duration-150">
@@ -545,9 +589,34 @@ export default function App() {
         onTogglePreferredCategory={handleTogglePreferredCategory}
         showPersonalizationRow={activeTab === 'foryou'}
         providerLabel={providerLabel}
+        onRefreshFeed={() => void fetchFeed({ silent: true, forceRefresh: true })}
+        isRefreshing={isRefreshing}
+        lastUpdatedAt={lastUpdatedAt}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-12">
+      {/* Top Leaderboard Ad Slot: 728x90 Desktop + 320x50 Mobile */}
+      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+        <div className="hidden md:block">
+          <AtOptionsBanner
+            adKey="ad31128ce06362f470dc3fcf64407552"
+            width={728}
+            height={90}
+            scriptSrc="https://bicea.org/22/ad31128ce06362f470dc3fcf64407552"
+            label={adLabel}
+          />
+        </div>
+        <div className="block md:hidden">
+          <AtOptionsBanner
+            adKey="02bd9b63d0d52fde63b02a8cfa09bc51"
+            width={320}
+            height={50}
+            scriptSrc="https://bicea.org/22/02bd9b63d0d52fde63b02a8cfa09bc51"
+            label={adLabel}
+          />
+        </div>
+      </div>
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-10">
         {loadingFeed && activeTab !== 'saved' ? (
           <div className="py-20 text-center space-y-3">
             <p className="font-editorial-serif text-lg text-stone-600 dark:text-stone-300">
@@ -559,7 +628,7 @@ export default function App() {
             <p className="font-editorial-serif text-xl font-bold">{t.feedEmptyTitle}</p>
             <button
               type="button"
-              onClick={() => void fetchFeed()}
+              onClick={() => void fetchFeed({ forceRefresh: true })}
               className="px-4 py-2 text-xs font-medium bg-[#1C1917] dark:bg-[#F2EFE9] text-white dark:text-[#1C1917]"
             >
               {t.retry}
@@ -582,7 +651,7 @@ export default function App() {
             {activeTab !== 'saved' ? (
               <button
                 type="button"
-                onClick={() => void fetchFeed()}
+                onClick={() => void fetchFeed({ forceRefresh: true })}
                 className="px-4 py-2 text-xs font-medium bg-[#1C1917] dark:bg-[#F2EFE9] text-white dark:text-[#1C1917]"
               >
                 {t.retry}
@@ -591,7 +660,7 @@ export default function App() {
           </div>
         ) : (
           <>
-            {/* Tier 1: Lead Story (2-column stretched editorial showcase when photo exists, full-width otherwise) */}
+            {/* Tier 1: Lead Story */}
             {leadArticle ? (
               <section
                 aria-label="Lead story"
@@ -698,7 +767,19 @@ export default function App() {
               </section>
             ) : null}
 
-            {/* Tier 2: Secondary Photojournalism Features */}
+            {/* Mid-Feed Ad Section: 468x60 Banner + Native Ad Container */}
+            <div className="space-y-6">
+              <AtOptionsBanner
+                adKey="539e8c71319890fc52db0d7184fba7b4"
+                width={468}
+                height={60}
+                scriptSrc="https://bicea.org/22/539e8c71319890fc52db0d7184fba7b4"
+                label={adLabel}
+              />
+              <NativeAdBlock lang={lang} />
+            </div>
+
+            {/* Tier 2: Photo Features */}
             {featureArticles.length > 0 ? (
               <section
                 aria-label="Featured dispatches"
@@ -755,9 +836,11 @@ export default function App() {
                             {title}
                           </h2>
 
-                          <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-3">
-                            {summary}
-                          </p>
+                          {summary && summary.trim() !== title.trim() ? (
+                            <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-3">
+                              {summary}
+                            </p>
+                          ) : null}
                         </div>
                       </div>
 
@@ -793,75 +876,103 @@ export default function App() {
               </section>
             ) : null}
 
-            {/* Tier 3: Desk Briefs & Wire Archive */}
-            {briefArticles.length > 0 ? (
-              <section
-                aria-label="Desk briefs"
-                className="pt-8 border-t border-stone-200 dark:border-stone-800"
-              >
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 divide-y md:divide-y-0 md:gap-y-8">
-                  {briefArticles.map((article) => {
-                    const title = lang === 'bn' ? article.titleBn : article.titleEn;
-                    const summary = lang === 'bn' ? article.summaryBn : article.summaryEn;
-                    const isSaved = savedIds.has(article.id);
+            {/* Tier 3: Desk Briefs + Editorial Ad Rail */}
+            <section
+              aria-label="Desk briefs and sponsor rail"
+              className="pt-8 border-t border-stone-200 dark:border-stone-800 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start"
+            >
+              <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-x-8 divide-y md:divide-y-0 md:gap-y-8">
+                {briefArticles.map((article) => {
+                  const title = lang === 'bn' ? article.titleBn : article.titleEn;
+                  const summary = lang === 'bn' ? article.summaryBn : article.summaryEn;
+                  const isSaved = savedIds.has(article.id);
 
-                    return (
-                      <article
-                        key={article.id}
-                        className="py-5 md:py-0 md:pb-6 md:border-b border-stone-200 dark:border-stone-800 flex flex-col justify-between space-y-3"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                            <span>
-                              {article.scope === 'local' ? t.localLabel : t.worldwideLabel}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{t.categories[article.category]}</span>
-                            <span aria-hidden="true">·</span>
-                            <time>{formatStoryDate(article.publishedAt, lang)}</time>
-                          </div>
-
-                          <h3
-                            onClick={() => setActiveArticle(article)}
-                            className="font-editorial-serif text-lg font-bold leading-snug cursor-pointer hover:text-[#9A3412] dark:hover:text-[#FDBA74] transition-colors"
-                          >
-                            {title}
-                          </h3>
-
-                          {summary && summary.trim() !== title.trim() ? (
-                            <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-2">
-                              {summary}
-                            </p>
-                          ) : null}
-                        </div>
-
-                        <div className="flex items-center justify-between pt-1">
-                          <span className="text-xs text-stone-500 dark:text-stone-400">
-                            {article.source}
+                  return (
+                    <article
+                      key={article.id}
+                      className="py-5 md:py-0 md:pb-6 md:border-b border-stone-200 dark:border-stone-800 flex flex-col justify-between space-y-3"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                          <span>
+                            {article.scope === 'local' ? t.localLabel : t.worldwideLabel}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleSave(article)}
-                            className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${
-                              isSaved
-                                ? 'text-[#9A3412] dark:text-[#FDBA74]'
-                                : 'text-stone-500 dark:text-stone-400 hover:text-[#1C1917] dark:hover:text-white'
-                            }`}
-                          >
-                            {isSaved ? (
-                              <BookmarkCheck className="w-3.5 h-3.5" />
-                            ) : (
-                              <Bookmark className="w-3.5 h-3.5" />
-                            )}
-                            <span>{isSaved ? t.savedStory : t.saveStory}</span>
-                          </button>
+                          <span aria-hidden="true">·</span>
+                          <span>{t.categories[article.category]}</span>
+                          <span aria-hidden="true">·</span>
+                          <time>{formatStoryDate(article.publishedAt, lang)}</time>
                         </div>
-                      </article>
-                    );
-                  })}
+
+                        <h3
+                          onClick={() => setActiveArticle(article)}
+                          className="font-editorial-serif text-lg font-bold leading-snug cursor-pointer hover:text-[#9A3412] dark:hover:text-[#FDBA74] transition-colors"
+                        >
+                          {title}
+                        </h3>
+
+                        {summary && summary.trim() !== title.trim() ? (
+                          <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-2">
+                            {summary}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-xs text-stone-500 dark:text-stone-400">
+                          {article.source}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleSave(article)}
+                          className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${
+                            isSaved
+                              ? 'text-[#9A3412] dark:text-[#FDBA74]'
+                              : 'text-stone-500 dark:text-stone-400 hover:text-[#1C1917] dark:hover:text-white'
+                          }`}
+                        >
+                          {isSaved ? (
+                            <BookmarkCheck className="w-3.5 h-3.5" />
+                          ) : (
+                            <Bookmark className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isSaved ? t.savedStory : t.saveStory}</span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {/* Right Sidebar: 300x250 + Direct Link + 160x300 & 160x600 Skyscrapers */}
+              <aside className="lg:col-span-4 space-y-6">
+                <AtOptionsBanner
+                  adKey="8cc9f7355511c3641e668763bc5fa543"
+                  width={300}
+                  height={250}
+                  scriptSrc="https://bicea.org/22/8cc9f7355511c3641e668763bc5fa543"
+                  label={adLabel}
+                />
+
+                <SponsoredDirectLink lang={lang} />
+
+                <div className="flex flex-wrap items-start justify-center gap-4">
+                  <AtOptionsBanner
+                    adKey="ad2ff8e4a6201244e1e3bcc78c7a793c"
+                    width={160}
+                    height={300}
+                    scriptSrc="https://bicea.org/22/ad2ff8e4a6201244e1e3bcc78c7a793c"
+                    label={adLabel}
+                  />
+                  <AtOptionsBanner
+                    adKey="334ee9536c69bf46c1fc9c21998dd033"
+                    width={160}
+                    height={600}
+                    scriptSrc="https://bicea.org/22/334ee9536c69bf46c1fc9c21998dd033"
+                    label={adLabel}
+                  />
                 </div>
-              </section>
-            ) : null}
+              </aside>
+            </section>
           </>
         )}
       </main>
