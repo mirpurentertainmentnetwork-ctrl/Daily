@@ -1,0 +1,234 @@
+{
+  "entities": {
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Private user reading preferences, language, theme, and breaking news notification settings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the reader."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["bn", "en"],
+          "description": "Primary interface and feed language (Bangla or English)."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "description": "Preferred appearance mode."
+        },
+        "preferredScope": {
+          "type": "string",
+          "enum": ["all", "local", "worldwide"],
+          "description": "Preferred feed geography."
+        },
+        "preferredCategories": {
+          "type": "array",
+          "description": "Selected news topic categories for personalized feed ordering."
+        },
+        "pushEnabled": {
+          "type": "boolean",
+          "description": "Whether breaking story notifications are enabled."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last preference update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "language",
+        "theme",
+        "preferredScope",
+        "preferredCategories",
+        "pushEnabled",
+        "updatedAt"
+      ]
+    },
+    "SavedArticle": {
+      "title": "SavedArticle",
+      "description": "An article bookmarked by a reader for later reading.",
+      "type": "object",
+      "properties": {
+        "articleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "titleBn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "titleEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "summaryBn": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "summaryEn": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["local", "worldwide"]
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "articleUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "publishedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "articleId",
+        "ownerId",
+        "titleBn",
+        "titleEn",
+        "summaryBn",
+        "summaryEn",
+        "category",
+        "scope",
+        "source",
+        "imageUrl",
+        "articleUrl",
+        "publishedAt",
+        "savedAt"
+      ]
+    },
+    "ArticleComment": {
+      "title": "ArticleComment",
+      "description": "Reader comment posted on a local or worldwide news story.",
+      "type": "object",
+      "properties": {
+        "articleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorPhoto": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "body": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1000
+        },
+        "language": {
+          "type": "string",
+          "enum": ["bn", "en"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published"]
+        },
+        "edited": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "articleId",
+        "authorId",
+        "authorName",
+        "authorPhoto",
+        "body",
+        "language",
+        "status",
+        "edited",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserPreferences"
+      },
+      "description": "Private user reading preferences and notification settings."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": {
+        "$ref": "#/entities/SavedArticle"
+      },
+      "description": "Articles saved for later reading by the authenticated user."
+    },
+    "/comments/{commentId}": {
+      "schema": {
+        "$ref": "#/entities/ArticleComment"
+      },
+      "description": "Public reader comments scoped to specific news articles."
+    }
+  }
+}

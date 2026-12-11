@@ -1,0 +1,133 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidCategoriesList(cats) {
+      return cats is list && cats.size() <= 8 && (cats.size() == 0 || (cats[0] is string && cats[0].size() >= 1 && cats[0].size() <= 40));
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'language', 'theme', 'preferredScope', 'preferredCategories', 'pushEnabled', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'language', 'theme', 'preferredScope', 'preferredCategories', 'pushEnabled', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.language in ['bn', 'en']
+        && data.theme in ['light', 'dark']
+        && data.preferredScope in ['all', 'local', 'worldwide']
+        && isValidCategoriesList(data.preferredCategories)
+        && data.pushEnabled is bool
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSavedArticle(data, userId) {
+      return data.keys().hasAll(['articleId', 'ownerId', 'titleBn', 'titleEn', 'summaryBn', 'summaryEn', 'category', 'scope', 'source', 'imageUrl', 'articleUrl', 'publishedAt', 'savedAt'])
+        && data.keys().hasOnly(['articleId', 'ownerId', 'titleBn', 'titleEn', 'summaryBn', 'summaryEn', 'category', 'scope', 'source', 'imageUrl', 'articleUrl', 'publishedAt', 'savedAt'])
+        && isValidId(data.articleId)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 280
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 280
+        && data.summaryBn is string && data.summaryBn.size() <= 600
+        && data.summaryEn is string && data.summaryEn.size() <= 600
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.scope in ['local', 'worldwide']
+        && data.source is string && data.source.size() >= 1 && data.source.size() <= 100
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.articleUrl is string && data.articleUrl.size() <= 500
+        && data.publishedAt is string && data.publishedAt.size() >= 1 && data.publishedAt.size() <= 60
+        && data.savedAt is timestamp
+        && data.savedAt == request.time;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['articleId', 'authorId', 'authorName', 'authorPhoto', 'body', 'language', 'status', 'edited', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['articleId', 'authorId', 'authorName', 'authorPhoto', 'body', 'language', 'status', 'edited', 'createdAt', 'updatedAt'])
+        && isValidId(data.articleId)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorPhoto is string && data.authorPhoto.size() <= 500
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 1000
+        && data.language in ['bn', 'en']
+        && data.status == 'published'
+        && data.edited is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidUserPreferences(incoming(), userId);
+      allow update: if isVerifiedUser() && isOwner(userId) && isValidId(userId)
+        && isValidUserPreferences(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'language', 'theme', 'preferredScope', 'preferredCategories', 'pushEnabled', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId);
+
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(bookmarkId);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(bookmarkId)
+          && isValidSavedArticle(incoming(), userId)
+          && incoming().articleId == bookmarkId;
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(bookmarkId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId) && existing().status == 'published';
+      allow list: if existing().status == 'published';
+      allow create: if isVerifiedUser() && isValidId(commentId)
+        && isValidComment(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().edited == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(commentId)
+        && isValidComment(incoming())
+        && existing().authorId == request.auth.uid
+        && incoming().authorId == existing().authorId
+        && incoming().articleId == existing().articleId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().edited == true
+        && incoming().diff(existing()).affectedKeys().hasOnly(['body', 'edited', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(commentId) && existing().authorId == request.auth.uid;
+    }
+  }
+}
