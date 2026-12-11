@@ -1,4 +1,4 @@
-import type { NewsArticle, NewsFeedResponse } from '../../src/types/news';
+import type { NewsArticle, NewsFeedResponse } from '../../src/types/news.js';
 
 const ALLOWED_SCOPES = new Set(['all', 'local', 'worldwide']);
 const ALLOWED_CATEGORIES = new Set([

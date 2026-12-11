@@ -8,7 +8,7 @@ import {
   fetchFreeNewsDetails,
   getBreakingStories,
   getNewsFeed,
-} from './api/_lib/newsService';
+} from './api/_lib/newsService.js';
 
 dotenv.config();
 
