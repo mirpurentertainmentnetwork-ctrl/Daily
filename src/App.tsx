@@ -12,7 +12,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { ArrowRight, Bookmark, BookmarkCheck } from 'lucide-react';
+import { ArrowRight, Bookmark, BookmarkCheck, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AtOptionsBanner,
@@ -118,6 +118,41 @@ function bookmarkToArticle(bm: SavedBookmark): NewsArticle {
   };
 }
 
+type BrowserNotifPermission = NotificationPermission | 'unsupported';
+
+function getBrowserNotificationPermission(): BrowserNotifPermission {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'unsupported';
+  }
+  return Notification.permission;
+}
+
+function isIosSafariNonStandalone(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent.toLowerCase();
+  const isIos = /iphone|ipad|ipod/.test(ua);
+  const standalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return isIos && !standalone;
+}
+
+async function ensureServiceWorkerRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  try {
+    await navigator.serviceWorker.register('/sw.js');
+    const readyPromise = navigator.serviceWorker.ready;
+    const timeoutPromise = new Promise<null>((resolve) => {
+      window.setTimeout(() => resolve(null), 2500);
+    });
+    const ready = await Promise.race([readyPromise, timeoutPromise]);
+    if (ready) return ready;
+    return (await navigator.serviceWorker.getRegistration('/')) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const initialPrefs = useMemo(() => readLocalPrefs(), []);
 
@@ -149,6 +184,10 @@ export default function App() {
   const [bookmarks, setBookmarks] = useState<SavedBookmark[]>(() => readLocalBookmarks());
   const [activeArticle, setActiveArticle] = useState<NewsArticle | null>(null);
   const [breakingToast, setBreakingToast] = useState<NewsArticle | null>(null);
+  const [notifPermission, setNotifPermission] = useState<BrowserNotifPermission>(() =>
+    getBrowserNotificationPermission(),
+  );
+  const [pushNotice, setPushNotice] = useState<string | null>(null);
   const notifiedIdsRef = useRef<Set<string>>(new Set());
 
   const t = UI_COPY[lang];
@@ -288,25 +327,46 @@ export default function App() {
     return unsubscribe;
   }, [authReady, user]);
 
-  // Real breaking news alert dispatcher
+  // Real breaking news alert dispatcher (Service Worker first for Android/iOS mobile support)
   const triggerBreakingNotification = useCallback(
-    (story: NewsArticle) => {
+    async (story: NewsArticle) => {
       if (notifiedIdsRef.current.has(story.id)) return;
       notifiedIdsRef.current.add(story.id);
       setBreakingToast(story);
 
       if (
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'granted'
+        typeof window === 'undefined' ||
+        !('Notification' in window) ||
+        Notification.permission !== 'granted'
       ) {
-        try {
-          new Notification(`Daily Socializor — ${UI_COPY[lang].breakingLabel}`, {
-            body: lang === 'bn' ? story.titleBn : story.titleEn,
-          });
-        } catch {
-          // Safe fallback to in-app BreakingToast
+        return;
+      }
+
+      const title = `Daily Socializor — ${UI_COPY[lang].breakingLabel}`;
+      const body = lang === 'bn' ? story.titleBn : story.titleEn;
+      const options = {
+        body,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        tag: `breaking-${story.id}`,
+        renotify: true,
+        data: { url: '/' },
+      } as NotificationOptions;
+
+      try {
+        const reg = await ensureServiceWorkerRegistration();
+        if (reg && typeof reg.showNotification === 'function') {
+          await reg.showNotification(title, options);
+          return;
         }
+      } catch {
+        // Fallback to window.Notification on desktop browsers without SW
+      }
+
+      try {
+        new Notification(title, options);
+      } catch {
+        // Mobile browsers disallow direct window.Notification; in-app BreakingToast remains active
       }
     },
     [lang],
@@ -408,20 +468,73 @@ export default function App() {
   }, [lang, pushEnabled, triggerBreakingNotification]);
 
   async function handleTogglePush() {
-    const next = !pushEnabled;
-    if (next && typeof window !== 'undefined' && 'Notification' in window) {
-      if (Notification.permission === 'default') {
-        try {
-          await Notification.requestPermission();
-        } catch {
-          // Safe fallback to in-app breaking alerts
+    setPushNotice(null);
+    const currentPerm = getBrowserNotificationPermission();
+    setNotifPermission(currentPerm);
+
+    // If alerts are enabled in local prefs but browser permission was never requested yet (common on mobile),
+    // ask permission immediately on tap rather than turning alerts off.
+    if (pushEnabled && currentPerm === 'default' && 'Notification' in window) {
+      try {
+        const result = await Notification.requestPermission();
+        setNotifPermission(result);
+        if (result === 'granted') {
+          await ensureServiceWorkerRegistration();
+          if (articles[0]) {
+            notifiedIdsRef.current.delete(articles[0].id);
+            void triggerBreakingNotification(articles[0]);
+          }
+        } else if (result === 'denied') {
+          setPushNotice(
+            lang === 'bn'
+              ? 'ফোন বা ব্রাউজারে নোটিফিকেশন ব্লক করা আছে। ব্রাউজার সেটিংস থেকে এই সাইটের জন্য Notifications Allow করুন।'
+              : 'Notifications are blocked in your browser. Please allow notifications for this site in browser settings.',
+          );
         }
+      } catch {
+        // Safe fallback to in-app breaking alerts
+      }
+      return;
+    }
+
+    const next = !pushEnabled;
+    if (next) {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'default') {
+          try {
+            const result = await Notification.requestPermission();
+            setNotifPermission(result);
+            if (result === 'denied') {
+              setPushNotice(
+                lang === 'bn'
+                  ? 'ফোন বা ব্রাউজারে নোটিফিকেশন ব্লক করা আছে। ব্রাউজার সেটিংস থেকে Notifications Allow করুন।'
+                  : 'Notifications are blocked in your browser. Please allow notifications in site settings.',
+              );
+            }
+          } catch {
+            // Safe fallback
+          }
+        } else if (Notification.permission === 'denied') {
+          setPushNotice(
+            lang === 'bn'
+              ? 'ব্রাউজার সেটিংস থেকে Notifications Allow করুন, তা না হলে শুধু সাইটের ভেতরে ব্রেকিং অ্যালার্ট দেখা যাবে।'
+              : 'Notifications are blocked in site settings. Allow them there to receive mobile push alerts.',
+          );
+        }
+        await ensureServiceWorkerRegistration();
+      } else if (isIosSafariNonStandalone()) {
+        setPushNotice(
+          lang === 'bn'
+            ? 'আইফোনে পুশ নোটিফিকেশন পেতে Safari-তে Share → Add to Home Screen দিয়ে অ্যাপটি হোম স্ক্রিন থেকে ওপেন করুন।'
+            : 'On iPhone/iPad, tap Share → Add to Home Screen in Safari and open Daily Socializor from your Home Screen for push alerts.',
+        );
       }
     }
+
     setPushEnabled(next);
     if (next && articles[0]) {
       notifiedIdsRef.current.delete(articles[0].id);
-      triggerBreakingNotification(articles[0]);
+      void triggerBreakingNotification(articles[0]);
     }
     void persistUserPrefs({ pushEnabled: next }, user);
   }
@@ -580,6 +693,10 @@ export default function App() {
         theme={theme}
         onToggleTheme={handleToggleTheme}
         pushEnabled={pushEnabled}
+        pushNeedsPermission={
+          notifPermission === 'default' ||
+          (notifPermission === 'unsupported' && isIosSafariNonStandalone())
+        }
         onTogglePush={() => void handleTogglePush()}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -593,6 +710,22 @@ export default function App() {
         isRefreshing={isRefreshing}
         lastUpdatedAt={lastUpdatedAt}
       />
+
+      {pushNotice ? (
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div className="flex items-start justify-between gap-3 border border-[#9A3412]/30 dark:border-[#E07A5F]/40 bg-[#9A3412]/10 dark:bg-[#E07A5F]/10 px-4 py-3 text-xs sm:text-sm text-[#1C1917] dark:text-[#F2EFE9]">
+            <p className="leading-relaxed">{pushNotice}</p>
+            <button
+              type="button"
+              onClick={() => setPushNotice(null)}
+              aria-label={t.close}
+              className="p-1 text-stone-600 dark:text-stone-300 hover:text-[#1C1917] dark:hover:text-white shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Top Leaderboard Ad Slot: 728x90 Desktop + 320x50 Mobile */}
       <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">

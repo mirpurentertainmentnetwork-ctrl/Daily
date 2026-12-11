@@ -8,6 +8,7 @@ interface WorkspaceToolbarProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   pushEnabled: boolean;
+  pushNeedsPermission?: boolean;
   onTogglePush: () => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -38,6 +39,7 @@ export function WorkspaceToolbar({
   theme,
   onToggleTheme,
   pushEnabled,
+  pushNeedsPermission = false,
   onTogglePush,
   searchQuery,
   onSearchChange,
@@ -53,6 +55,7 @@ export function WorkspaceToolbar({
 }: WorkspaceToolbarProps) {
   const t = UI_COPY[lang];
   const dateLabel = formatEditionBannerDate(lang);
+  const alertsActiveVisual = pushEnabled && !pushNeedsPermission;
 
   return (
     <section className="border-b border-stone-200 dark:border-stone-800 bg-[#F7F4EE] dark:bg-[#13171A]">
@@ -123,17 +126,25 @@ export function WorkspaceToolbar({
               onClick={onTogglePush}
               title={t.alertsPrompt}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border whitespace-nowrap shrink-0 transition-colors ${
-                pushEnabled
+                alertsActiveVisual
                   ? 'border-[#9A3412] dark:border-[#E07A5F] bg-[#9A3412]/10 dark:bg-[#E07A5F]/15 text-[#9A3412] dark:text-[#FDBA74]'
                   : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-[#1A1F23] text-stone-700 dark:text-stone-300 hover:border-stone-400 dark:hover:border-stone-500'
               }`}
             >
-              {pushEnabled ? (
+              {alertsActiveVisual ? (
                 <BellRing className="w-3.5 h-3.5" />
               ) : (
                 <Bell className="w-3.5 h-3.5" />
               )}
-              <span>{pushEnabled ? t.alertsOn : t.alertsOff}</span>
+              <span>
+                {alertsActiveVisual
+                  ? t.alertsOn
+                  : pushNeedsPermission
+                    ? lang === 'bn'
+                      ? 'নোটিফিকেশন চালু করুন'
+                      : 'Enable alerts'
+                    : t.alertsOff}
+              </span>
             </button>
 
             {/* Dark / Light theme switch */}

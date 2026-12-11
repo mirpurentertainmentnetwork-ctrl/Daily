@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "Daily Socializor",
+  "short_name": "Socializor",
+  "description": "Bilingual Bangla and English local and worldwide news platform with live alerts.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#1C1917",
+  "background_color": "#FBF9F5",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
