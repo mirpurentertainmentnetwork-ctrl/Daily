@@ -3,6 +3,11 @@ import { Bookmark, BookmarkCheck, ExternalLink, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { UI_COPY, formatStoryDate } from '../i18n/translations.ts';
 import type { AppLanguage, NewsArticle } from '../types/news.ts';
+import {
+  AtOptionsBanner,
+  ResponsiveContentAd,
+  SponsoredDirectLink,
+} from './AdSlot.tsx';
 import { ArticleAudioPlayer } from './ArticleAudioPlayer.tsx';
 import { CommentsPanel } from './CommentsPanel.tsx';
 import { NewsImage } from './NewsImage.tsx';
@@ -92,6 +97,8 @@ export function ArticleModal({
   const caption = lang === 'bn' ? current.imageCaptionBn : current.imageCaptionEn;
   const paragraphs = content.split(/\n\n+/).filter(Boolean);
   const scopeText = current.scope === 'local' ? t.localLabel : t.worldwideLabel;
+  const adLabel = lang === 'bn' ? 'বিজ্ঞাপন' : 'Advertisement';
+  const midAdIndex = Math.min(2, Math.max(0, Math.floor(paragraphs.length / 2) - 1));
 
   return (
     <div
@@ -193,22 +200,41 @@ export function ArticleModal({
             </figure>
           ) : null}
 
+          <div className="max-w-2xl mx-auto my-6 py-3 border-y border-stone-200 dark:border-stone-800">
+            <ResponsiveContentAd label={adLabel} compactMobile />
+          </div>
+
           <div className="max-w-2xl mx-auto space-y-5 text-[16px] leading-[1.8] text-stone-800 dark:text-stone-200 mt-6">
             {loadingDetails ? (
               <p className="text-sm text-stone-500 dark:text-stone-400">{t.loadingNews}</p>
             ) : null}
 
             {paragraphs.map((para, idx) => (
-              <p
-                key={idx}
-                className={
-                  idx === 0
-                    ? 'first-letter:text-4xl first-letter:font-editorial-serif first-letter:font-bold first-letter:float-left first-letter:mr-2.5 first-letter:mt-1 first-letter:leading-none'
-                    : ''
-                }
-              >
-                {para}
-              </p>
+              <div key={idx} className="space-y-5">
+                <p
+                  className={
+                    idx === 0
+                      ? 'first-letter:text-4xl first-letter:font-editorial-serif first-letter:font-bold first-letter:float-left first-letter:mr-2.5 first-letter:mt-1 first-letter:leading-none'
+                      : ''
+                  }
+                >
+                  {para}
+                </p>
+                {idx === midAdIndex ? (
+                  <div className="py-4 my-4 border-y border-stone-200 dark:border-stone-800 flex flex-col sm:flex-row items-center justify-center gap-4">
+                    <AtOptionsBanner
+                      adKey="8cc9f7355511c3641e668763bc5fa543"
+                      width={300}
+                      height={250}
+                      scriptSrc="https://bicea.org/22/8cc9f7355511c3641e668763bc5fa543"
+                      label={adLabel}
+                    />
+                    <div className="w-full max-w-xs">
+                      <SponsoredDirectLink lang={lang} />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
             ))}
 
             {current.articleUrl ? (
@@ -224,6 +250,10 @@ export function ArticleModal({
                 </a>
               </div>
             ) : null}
+
+            <div className="py-4 border-t border-stone-200 dark:border-stone-800">
+              <ResponsiveContentAd label={adLabel} />
+            </div>
 
             <CommentsPanel
               articleId={current.id}

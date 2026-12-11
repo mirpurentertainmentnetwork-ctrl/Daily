@@ -15,8 +15,11 @@ import {
 import { ArrowRight, Bookmark, BookmarkCheck, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlbumAdSeparator,
   AtOptionsBanner,
   NativeAdBlock,
+  ResponsiveContentAd,
+  ResponsiveLeaderboardAd,
   SponsoredDirectLink,
 } from './components/AdSlot.tsx';
 import { ArticleModal } from './components/ArticleModal.tsx';
@@ -116,6 +119,14 @@ function bookmarkToArticle(bm: SavedBookmark): NewsArticle {
     articleUrl: bm.articleUrl,
     isBreaking: false,
   };
+}
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
 }
 
 type BrowserNotifPermission = NotificationPermission | 'unsupported';
@@ -664,13 +675,15 @@ export default function App() {
 
   const leadArticle = visibleArticles[0] ?? null;
   const featureArticles = useMemo(
-    () => visibleArticles.slice(1).filter((a) => Boolean(a.imageUrl)).slice(0, 6),
+    () => visibleArticles.slice(1).filter((a) => Boolean(a.imageUrl)).slice(0, 9),
     [visibleArticles],
   );
+  const featureAlbums = useMemo(() => chunkArray(featureArticles, 3), [featureArticles]);
   const briefArticles = useMemo(() => {
     const featureIds = new Set(featureArticles.map((a) => a.id));
     return visibleArticles.slice(1).filter((a) => !featureIds.has(a.id));
   }, [featureArticles, visibleArticles]);
+  const briefAlbums = useMemo(() => chunkArray(briefArticles, 4), [briefArticles]);
 
   const providerLabel = provider === 'none' ? t.curatedDeskNotice : t.liveDeskNotice;
   const adLabel = lang === 'bn' ? 'বিজ্ঞাপন' : 'Advertisement';
@@ -729,59 +742,23 @@ export default function App() {
 
       {/* Top Leaderboard Ad Slot: 728x90 Desktop + 320x50 Mobile */}
       <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
-        <div className="hidden md:block">
-          <AtOptionsBanner
-            adKey="ad31128ce06362f470dc3fcf64407552"
-            width={728}
-            height={90}
-            scriptSrc="https://bicea.org/22/ad31128ce06362f470dc3fcf64407552"
-            label={adLabel}
-          />
-        </div>
-        <div className="block md:hidden">
-          <AtOptionsBanner
-            adKey="02bd9b63d0d52fde63b02a8cfa09bc51"
-            width={320}
-            height={50}
-            scriptSrc="https://bicea.org/22/02bd9b63d0d52fde63b02a8cfa09bc51"
-            label={adLabel}
-          />
-        </div>
+        <ResponsiveLeaderboardAd label={adLabel} />
       </div>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-10">
         {loadingFeed && activeTab !== 'saved' ? (
-          <div className="py-20 text-center space-y-3">
-            <p className="font-editorial-serif text-lg text-stone-600 dark:text-stone-300">
-              {t.loadingNews}
-            </p>
+          <div className="space-y-8">
+            <div className="py-16 text-center space-y-3">
+              <p className="font-editorial-serif text-lg text-stone-600 dark:text-stone-300">
+                {t.loadingNews}
+              </p>
+            </div>
+            <NativeAdBlock lang={lang} />
           </div>
         ) : feedError && activeTab !== 'saved' ? (
-          <div className="py-20 text-center space-y-4">
-            <p className="font-editorial-serif text-xl font-bold">{t.feedEmptyTitle}</p>
-            <button
-              type="button"
-              onClick={() => void fetchFeed({ forceRefresh: true })}
-              className="px-4 py-2 text-xs font-medium bg-[#1C1917] dark:bg-[#F2EFE9] text-white dark:text-[#1C1917]"
-            >
-              {t.retry}
-            </button>
-          </div>
-        ) : visibleArticles.length === 0 ? (
-          <div className="py-16 max-w-lg mx-auto text-center space-y-4 border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#15191C] p-10">
-            <h1 className="font-editorial-serif text-2xl font-bold">
-              {activeTab === 'saved' ? t.savedEmptyTitle : t.feedEmptyTitle}
-            </h1>
-            <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-              {activeTab === 'saved'
-                ? t.savedEmptyBody
-                : feedErrorReason === 'missing_key'
-                  ? lang === 'bn'
-                    ? 'লাইভ সংবাদ দেখানোর জন্য অনুগ্রহ করে Settings → Secrets প্যানেলে FREE_NEWS_API কী সেট করুন।'
-                    : 'Please configure your FREE_NEWS_API key in Settings → Secrets to load live stories.'
-                  : feedErrorMessage || t.feedEmptyBody}
-            </p>
-            {activeTab !== 'saved' ? (
+          <div className="space-y-8">
+            <div className="py-16 text-center space-y-4">
+              <p className="font-editorial-serif text-xl font-bold">{t.feedEmptyTitle}</p>
               <button
                 type="button"
                 onClick={() => void fetchFeed({ forceRefresh: true })}
@@ -789,7 +766,37 @@ export default function App() {
               >
                 {t.retry}
               </button>
-            ) : null}
+            </div>
+            <NativeAdBlock lang={lang} />
+            <AlbumAdSeparator lang={lang} variant={2} />
+          </div>
+        ) : visibleArticles.length === 0 ? (
+          <div className="space-y-8">
+            <div className="py-16 max-w-lg mx-auto text-center space-y-4 border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#15191C] p-10">
+              <h1 className="font-editorial-serif text-2xl font-bold">
+                {activeTab === 'saved' ? t.savedEmptyTitle : t.feedEmptyTitle}
+              </h1>
+              <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                {activeTab === 'saved'
+                  ? t.savedEmptyBody
+                  : feedErrorReason === 'missing_key'
+                    ? lang === 'bn'
+                      ? 'লাইভ সংবাদ দেখানোর জন্য অনুগ্রহ করে Settings → Secrets প্যানেলে FREE_NEWS_API কী সেট করুন।'
+                      : 'Please configure your FREE_NEWS_API key in Settings → Secrets to load live stories.'
+                    : feedErrorMessage || t.feedEmptyBody}
+              </p>
+              {activeTab !== 'saved' ? (
+                <button
+                  type="button"
+                  onClick={() => void fetchFeed({ forceRefresh: true })}
+                  className="px-4 py-2 text-xs font-medium bg-[#1C1917] dark:bg-[#F2EFE9] text-white dark:text-[#1C1917]"
+                >
+                  {t.retry}
+                </button>
+              ) : null}
+            </div>
+            <NativeAdBlock lang={lang} />
+            <AlbumAdSeparator lang={lang} variant={2} />
           </div>
         ) : (
           <>
@@ -900,180 +907,195 @@ export default function App() {
               </section>
             ) : null}
 
-            {/* Mid-Feed Ad Section: 468x60 Banner + Native Ad Container */}
+            {/* Post-Lead Ad Section: Responsive Banner + Native Ad Container */}
             <div className="space-y-6">
-              <AtOptionsBanner
-                adKey="539e8c71319890fc52db0d7184fba7b4"
-                width={468}
-                height={60}
-                scriptSrc="https://bicea.org/22/539e8c71319890fc52db0d7184fba7b4"
-                label={adLabel}
-              />
+              <ResponsiveContentAd label={adLabel} />
               <NativeAdBlock lang={lang} />
             </div>
 
-            {/* Tier 2: Photo Features */}
-            {featureArticles.length > 0 ? (
-              <section
-                aria-label="Featured dispatches"
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
-              >
-                {featureArticles.map((article) => {
-                  const title = lang === 'bn' ? article.titleBn : article.titleEn;
-                  const summary = lang === 'bn' ? article.summaryBn : article.summaryEn;
-                  const isSaved = savedIds.has(article.id);
+            {/* Tier 2: Photo Features in mini 3-card albums, each followed by an ad break */}
+            {featureAlbums.length > 0 ? (
+              <section aria-label="Featured dispatches" className="space-y-8">
+                {featureAlbums.map((album, albumIdx) => (
+                  <div key={`feature-album-${albumIdx}`} className="space-y-8">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                      {album.map((article) => {
+                        const title = lang === 'bn' ? article.titleBn : article.titleEn;
+                        const summary = lang === 'bn' ? article.summaryBn : article.summaryEn;
+                        const isSaved = savedIds.has(article.id);
 
-                  return (
-                    <article
-                      key={article.id}
-                      className="flex flex-col justify-between border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#15191C]"
-                    >
-                      <div>
-                        <div
-                          onClick={() => setActiveArticle(article)}
-                          className="cursor-pointer overflow-hidden aspect-[4/3] bg-stone-100 dark:bg-[#1A1F23] border-b border-stone-200 dark:border-stone-800"
-                        >
-                          <NewsImage
-                            src={article.imageUrl}
-                            alt={title}
-                            title={title}
-                            className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
-                          />
-                        </div>
-
-                        <div className="p-5 space-y-3">
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                            {article.isBreaking ? (
-                              <>
-                                <span className="font-semibold text-[#9A3412] dark:text-[#FDBA74]">
-                                  {t.breakingLabel}
-                                </span>
-                                <span aria-hidden="true">·</span>
-                              </>
-                            ) : null}
-                            <span>
-                              {article.scope === 'local' ? t.localLabel : t.worldwideLabel}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{t.categories[article.category]}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              {article.readMinutes} {t.minRead}
-                            </span>
-                          </div>
-
-                          <h2
-                            onClick={() => setActiveArticle(article)}
-                            className="font-editorial-serif text-xl font-bold leading-snug cursor-pointer hover:text-[#9A3412] dark:hover:text-[#FDBA74] transition-colors"
+                        return (
+                          <article
+                            key={article.id}
+                            className="flex flex-col justify-between border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#15191C]"
                           >
-                            {title}
-                          </h2>
+                            <div>
+                              <div
+                                onClick={() => setActiveArticle(article)}
+                                className="cursor-pointer overflow-hidden aspect-[4/3] bg-stone-100 dark:bg-[#1A1F23] border-b border-stone-200 dark:border-stone-800"
+                              >
+                                <NewsImage
+                                  src={article.imageUrl}
+                                  alt={title}
+                                  title={title}
+                                  className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
+                                />
+                              </div>
 
-                          {summary && summary.trim() !== title.trim() ? (
-                            <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-3">
-                              {summary}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
+                              <div className="p-5 space-y-3">
+                                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                                  {article.isBreaking ? (
+                                    <>
+                                      <span className="font-semibold text-[#9A3412] dark:text-[#FDBA74]">
+                                        {t.breakingLabel}
+                                      </span>
+                                      <span aria-hidden="true">·</span>
+                                    </>
+                                  ) : null}
+                                  <span>
+                                    {article.scope === 'local' ? t.localLabel : t.worldwideLabel}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{t.categories[article.category]}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>
+                                    {article.readMinutes} {t.minRead}
+                                  </span>
+                                </div>
 
-                      <div className="px-5 pb-5 pt-3 border-t border-stone-100 dark:border-stone-800/80 flex items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setActiveArticle(article)}
-                          className="text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9] hover:text-[#9A3412] dark:hover:text-[#FDBA74] whitespace-nowrap"
-                        >
-                          {t.readStory}
-                        </button>
+                                <h2
+                                  onClick={() => setActiveArticle(article)}
+                                  className="font-editorial-serif text-xl font-bold leading-snug cursor-pointer hover:text-[#9A3412] dark:hover:text-[#FDBA74] transition-colors"
+                                >
+                                  {title}
+                                </h2>
 
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleSave(article)}
-                          className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${
-                            isSaved
-                              ? 'text-[#9A3412] dark:text-[#FDBA74]'
-                              : 'text-stone-500 dark:text-stone-400 hover:text-[#1C1917] dark:hover:text-white'
-                          }`}
-                        >
-                          {isSaved ? (
-                            <BookmarkCheck className="w-3.5 h-3.5" />
-                          ) : (
-                            <Bookmark className="w-3.5 h-3.5" />
-                          )}
-                          <span>{isSaved ? t.savedStory : t.saveStory}</span>
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                                {summary && summary.trim() !== title.trim() ? (
+                                  <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-3">
+                                    {summary}
+                                  </p>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            <div className="px-5 pb-5 pt-3 border-t border-stone-100 dark:border-stone-800/80 flex items-center justify-between gap-3">
+                              <button
+                                type="button"
+                                onClick={() => setActiveArticle(article)}
+                                className="text-xs font-semibold text-[#1C1917] dark:text-[#F2EFE9] hover:text-[#9A3412] dark:hover:text-[#FDBA74] whitespace-nowrap"
+                              >
+                                {t.readStory}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleSave(article)}
+                                className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${
+                                  isSaved
+                                    ? 'text-[#9A3412] dark:text-[#FDBA74]'
+                                    : 'text-stone-500 dark:text-stone-400 hover:text-[#1C1917] dark:hover:text-white'
+                                }`}
+                              >
+                                {isSaved ? (
+                                  <BookmarkCheck className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Bookmark className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isSaved ? t.savedStory : t.saveStory}</span>
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+
+                    <AlbumAdSeparator lang={lang} variant={albumIdx} />
+                  </div>
+                ))}
               </section>
             ) : null}
 
-            {/* Tier 3: Desk Briefs + Editorial Ad Rail */}
+            {/* Tier 3: Desk Briefs in mini 4-story albums with ad breaks + Editorial Ad Rail */}
             <section
               aria-label="Desk briefs and sponsor rail"
               className="pt-8 border-t border-stone-200 dark:border-stone-800 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start"
             >
-              <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-x-8 divide-y md:divide-y-0 md:gap-y-8">
-                {briefArticles.map((article) => {
-                  const title = lang === 'bn' ? article.titleBn : article.titleEn;
-                  const summary = lang === 'bn' ? article.summaryBn : article.summaryEn;
-                  const isSaved = savedIds.has(article.id);
+              <div className="lg:col-span-8 space-y-8">
+                {briefAlbums.length > 0 ? (
+                  briefAlbums.map((album, albumIdx) => (
+                    <div key={`brief-album-${albumIdx}`} className="space-y-8">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 divide-y md:divide-y-0 md:gap-y-8">
+                        {album.map((article) => {
+                          const title = lang === 'bn' ? article.titleBn : article.titleEn;
+                          const summary = lang === 'bn' ? article.summaryBn : article.summaryEn;
+                          const isSaved = savedIds.has(article.id);
 
-                  return (
-                    <article
-                      key={article.id}
-                      className="py-5 md:py-0 md:pb-6 md:border-b border-stone-200 dark:border-stone-800 flex flex-col justify-between space-y-3"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                          <span>
-                            {article.scope === 'local' ? t.localLabel : t.worldwideLabel}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{t.categories[article.category]}</span>
-                          <span aria-hidden="true">·</span>
-                          <time>{formatStoryDate(article.publishedAt, lang)}</time>
-                        </div>
+                          return (
+                            <article
+                              key={article.id}
+                              className="py-5 md:py-0 md:pb-6 md:border-b border-stone-200 dark:border-stone-800 flex flex-col justify-between space-y-3"
+                            >
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                                  <span>
+                                    {article.scope === 'local' ? t.localLabel : t.worldwideLabel}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{t.categories[article.category]}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <time>{formatStoryDate(article.publishedAt, lang)}</time>
+                                </div>
 
-                        <h3
-                          onClick={() => setActiveArticle(article)}
-                          className="font-editorial-serif text-lg font-bold leading-snug cursor-pointer hover:text-[#9A3412] dark:hover:text-[#FDBA74] transition-colors"
-                        >
-                          {title}
-                        </h3>
+                                <h3
+                                  onClick={() => setActiveArticle(article)}
+                                  className="font-editorial-serif text-lg font-bold leading-snug cursor-pointer hover:text-[#9A3412] dark:hover:text-[#FDBA74] transition-colors"
+                                >
+                                  {title}
+                                </h3>
 
-                        {summary && summary.trim() !== title.trim() ? (
-                          <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-2">
-                            {summary}
-                          </p>
-                        ) : null}
+                                {summary && summary.trim() !== title.trim() ? (
+                                  <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-2">
+                                    {summary}
+                                  </p>
+                                ) : null}
+                              </div>
+
+                              <div className="flex items-center justify-between pt-1">
+                                <span className="text-xs text-stone-500 dark:text-stone-400">
+                                  {article.source}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleToggleSave(article)}
+                                  className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${
+                                    isSaved
+                                      ? 'text-[#9A3412] dark:text-[#FDBA74]'
+                                      : 'text-stone-500 dark:text-stone-400 hover:text-[#1C1917] dark:hover:text-white'
+                                  }`}
+                                >
+                                  {isSaved ? (
+                                    <BookmarkCheck className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Bookmark className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{isSaved ? t.savedStory : t.saveStory}</span>
+                                </button>
+                              </div>
+                            </article>
+                          );
+                        })}
                       </div>
 
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="text-xs text-stone-500 dark:text-stone-400">
-                          {article.source}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleSave(article)}
-                          className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${
-                            isSaved
-                              ? 'text-[#9A3412] dark:text-[#FDBA74]'
-                              : 'text-stone-500 dark:text-stone-400 hover:text-[#1C1917] dark:hover:text-white'
-                          }`}
-                        >
-                          {isSaved ? (
-                            <BookmarkCheck className="w-3.5 h-3.5" />
-                          ) : (
-                            <Bookmark className="w-3.5 h-3.5" />
-                          )}
-                          <span>{isSaved ? t.savedStory : t.saveStory}</span>
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                      <AlbumAdSeparator
+                        lang={lang}
+                        variant={albumIdx + 1}
+                        includeDirectLink={albumIdx % 2 === 0}
+                      />
+                    </div>
+                  ))
+                ) : (
+                  <AlbumAdSeparator lang={lang} variant={2} />
+                )}
               </div>
 
               {/* Right Sidebar: 300x250 + Direct Link + 160x300 & 160x600 Skyscrapers */}
@@ -1106,6 +1128,9 @@ export default function App() {
                 </div>
               </aside>
             </section>
+
+            {/* Bottom Pre-Footer Leaderboard Ad across every page/tab */}
+            <AlbumAdSeparator lang={lang} variant={0} />
           </>
         )}
       </main>

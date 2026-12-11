@@ -1,5 +1,5 @@
 import { ExternalLink } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppLanguage } from '../types/news.ts';
 
 interface AtOptionsBannerProps {
@@ -8,6 +8,24 @@ interface AtOptionsBannerProps {
   height: number;
   scriptSrc: string;
   label?: string;
+}
+
+export function useIsDesktop(breakpointPx = 768): boolean {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.matchMedia(`(min-width: ${breakpointPx}px)`).matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia(`(min-width: ${breakpointPx}px)`);
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [breakpointPx]);
+
+  return isDesktop;
 }
 
 export function AtOptionsBanner({
@@ -51,7 +69,7 @@ export function AtOptionsBanner({
   );
 
   return (
-    <div className="flex flex-col items-center justify-center max-w-full overflow-x-auto py-2">
+    <div className="flex flex-col items-center justify-center max-w-full overflow-x-auto py-1">
       <span className="text-[11px] text-stone-400 dark:text-stone-500 mb-1 tracking-wide">
         {label}
       </span>
@@ -65,6 +83,114 @@ export function AtOptionsBanner({
         sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
         className="border-0 overflow-hidden block shrink-0 bg-stone-100/50 dark:bg-stone-900/40"
       />
+    </div>
+  );
+}
+
+export function ResponsiveLeaderboardAd({ label }: { label: string }) {
+  const isDesktop = useIsDesktop(768);
+  return isDesktop ? (
+    <AtOptionsBanner
+      adKey="ad31128ce06362f470dc3fcf64407552"
+      width={728}
+      height={90}
+      scriptSrc="https://bicea.org/22/ad31128ce06362f470dc3fcf64407552"
+      label={label}
+    />
+  ) : (
+    <AtOptionsBanner
+      adKey="02bd9b63d0d52fde63b02a8cfa09bc51"
+      width={320}
+      height={50}
+      scriptSrc="https://bicea.org/22/02bd9b63d0d52fde63b02a8cfa09bc51"
+      label={label}
+    />
+  );
+}
+
+export function ResponsiveContentAd({
+  label,
+  compactMobile = false,
+}: {
+  label: string;
+  compactMobile?: boolean;
+}) {
+  const isDesktop = useIsDesktop(640);
+  if (isDesktop) {
+    return (
+      <AtOptionsBanner
+        adKey="539e8c71319890fc52db0d7184fba7b4"
+        width={468}
+        height={60}
+        scriptSrc="https://bicea.org/22/539e8c71319890fc52db0d7184fba7b4"
+        label={label}
+      />
+    );
+  }
+  return compactMobile ? (
+    <AtOptionsBanner
+      adKey="02bd9b63d0d52fde63b02a8cfa09bc51"
+      width={320}
+      height={50}
+      scriptSrc="https://bicea.org/22/02bd9b63d0d52fde63b02a8cfa09bc51"
+      label={label}
+    />
+  ) : (
+    <AtOptionsBanner
+      adKey="8cc9f7355511c3641e668763bc5fa543"
+      width={300}
+      height={250}
+      scriptSrc="https://bicea.org/22/8cc9f7355511c3641e668763bc5fa543"
+      label={label}
+    />
+  );
+}
+
+export function AlbumAdSeparator({
+  lang,
+  variant = 0,
+  includeDirectLink = true,
+}: {
+  lang: AppLanguage;
+  variant?: number;
+  includeDirectLink?: boolean;
+}) {
+  const label = lang === 'bn' ? 'বিজ্ঞাপন' : 'Advertisement';
+  const isDesktop = useIsDesktop(768);
+  const mode = variant % 3;
+
+  return (
+    <div className="py-5 border-y border-stone-200 dark:border-stone-800 bg-[#F7F4EE]/60 dark:bg-[#13171A]/70 px-4 flex flex-col lg:flex-row items-center justify-center gap-6">
+      {mode === 0 ? (
+        <ResponsiveLeaderboardAd label={label} />
+      ) : mode === 1 ? (
+        <ResponsiveContentAd label={label} />
+      ) : (
+        <div className="flex flex-wrap items-center justify-center gap-6">
+          <AtOptionsBanner
+            adKey="8cc9f7355511c3641e668763bc5fa543"
+            width={300}
+            height={250}
+            scriptSrc="https://bicea.org/22/8cc9f7355511c3641e668763bc5fa543"
+            label={label}
+          />
+          {isDesktop ? (
+            <AtOptionsBanner
+              adKey="539e8c71319890fc52db0d7184fba7b4"
+              width={468}
+              height={60}
+              scriptSrc="https://bicea.org/22/539e8c71319890fc52db0d7184fba7b4"
+              label={label}
+            />
+          ) : null}
+        </div>
+      )}
+
+      {includeDirectLink ? (
+        <div className="w-full max-w-xs shrink-0">
+          <SponsoredDirectLink lang={lang} />
+        </div>
+      ) : null}
     </div>
   );
 }
